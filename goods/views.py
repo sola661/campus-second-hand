@@ -8,6 +8,8 @@ from django.views.decorators.csrf import csrf_exempt
 from django.conf import settings
 from django.utils.http import http_date
 from PIL import Image
+from django.db import transaction
+from django.contrib import messages
 from .models import Category,Goods
 
 def serve_image(request, good_id):
@@ -160,10 +162,28 @@ def publish(request):
 
 @login_required
 def deactivate(request, good_id):
-    good = get_object_or_404(Goods, id=good_id, user=request.user)
-    if good.is_active:
-        good.is_active = False
-        good.save()
+    with transaction.atomic():
+        # 加锁顺序必须与"支付"一致：先订单、后商品。
+        # 顺序相反时，两个事务会各持一把锁、互相等待，形成死锁。
+        from orders.models import Orders
+
+        # 1. 先取消该商品所有待付款订单（UPDATE 自带行锁，锁住匹配行）
+        Orders.objects.filter(goods_id=good_id, status='pending').update(status='cancelled')
+
+        # 2. 再下架商品：条件更新，判断和写入在同一条 SQL，影响行数即结果
+        won = Goods.objects.filter(
+            id=good_id, user=request.user, is_active=True
+        ).update(is_active=False)
+
+        if not won:
+            # 不是本人的商品 / 不存在 → 404，事务回滚，上面的取消也会被撤销
+            if not Goods.objects.filter(id=good_id, user=request.user).exists():
+                raise Http404
+            # 商品已被买走：订单已取消，给提示
+            messages.error(request, '商品已售出，无法下架')
+            return redirect('goods:category', good_id=good_id)
+
+    messages.success(request, '商品已下架')
     return redirect('goods:category', good_id=good_id)
 
 def category(request,good_id):

@@ -1,5 +1,6 @@
 from urllib.parse import urlencode
-from django.http import JsonResponse
+from django.db import transaction
+from django.http import JsonResponse, Http404
 from django.shortcuts import render, get_object_or_404, redirect
 from django.urls import reverse
 from django.contrib.auth.decorators import login_required
@@ -83,35 +84,82 @@ def my_orders(request):
     if request.method == 'POST':
         order_id = request.POST.get('order_id')
         action = request.POST.get('action', 'pay')
-        order = get_object_or_404(Orders, id=order_id, user=request.user)
 
-        if action == 'pay' and order.status == 'pending':
-            # 付款前检查商品是否还在架（已被他人买走或卖家下架则订单自动取消，防止超卖）
-            if not order.goods.is_active:
-                order.status = 'cancelled'
-                order.save()
-                messages.error(request, '该商品已被他人购买或已下架，订单已自动取消')
-                return redirect('orders:my_orders')
-            order.status = 'paid'
-            order.goods.is_active = False
-            order.goods.save()
-            order.save()
+        # ==================== 支付 ====================
+        if action == 'pay':
+            with transaction.atomic():
+                # 锁订单行：防同一订单被连点，也防与"取消"并发
+                order = (Orders.objects
+                         .select_for_update()
+                         .filter(id=order_id, user=request.user)
+                         .first())
+                if order is None:
+                    raise Http404
+
+                # 状态检查必须放在锁内，锁外检查等于没检查
+                if order.status != 'pending':
+                    messages.error(request, '订单状态已变更，请刷新页面')
+                    return redirect('orders:my_orders')
+
+                # 条件更新：判断和写入在同一条 SQL 里完成，返回影响行数
+                # 1 = 抢到商品；0 = 已被他人买走 或 卖家已下架
+                won = Goods.objects.filter(
+                    id=order.goods_id, is_active=True
+                ).update(is_active=False)
+
+                if not won:
+                    order.status = 'cancelled'
+                    order.save(update_fields=['status'])
+                    messages.error(request, '该商品已被他人购买或已下架，订单已自动取消')
+                    return redirect('orders:my_orders')
+
+                order.status = 'paid'
+                order.save(update_fields=['status'])
+
             return redirect(reverse('orders:my_orders') + '?paid=1')
 
-        if action == 'cancel' and order.status == 'pending':
-            order.status = 'cancelled'
-            order.save()
-            messages.success(request, '订单已取消')
+        # ==================== 取消 ====================
+        if action == 'cancel':
+            with transaction.atomic():
+                order = (Orders.objects
+                         .select_for_update()
+                         .filter(id=order_id, user=request.user)
+                         .first())
+                if order is None:
+                    raise Http404
 
-        if action == 'receive' and order.status == 'paid':
-            order.status = 'success'
-            order.save()
-            messages.success(request, '交易完成，感谢使用校园二手交易平台')
+                if order.status != 'pending':
+                    messages.error(request, '订单状态已变更，请刷新页面')
+                else:
+                    order.status = 'cancelled'
+                    order.save(update_fields=['status'])
+                    messages.success(request, '订单已取消')
+
+            return redirect('orders:my_orders')
+
+        # ==================== 确认收货 ====================
+        if action == 'receive':
+            with transaction.atomic():
+                order = (Orders.objects
+                         .select_for_update()
+                         .filter(id=order_id, user=request.user)
+                         .first())
+                if order is None:
+                    raise Http404
+
+                if order.status == 'paid':
+                    order.status = 'success'
+                    order.save(update_fields=['status'])
+                    messages.success(request, '交易完成，感谢使用校园二手交易平台')
+                else:
+                    messages.error(request, '订单状态已变更，请刷新页面')
+
+            return redirect('orders:my_orders')
 
         return redirect('orders:my_orders')
 
     # 惰性取消：进入"我的订单"页时，把超过10分钟未支付的订单自动置为已取消
-    cutoff = timezone.now() - timedelta(minutes=10)
+    cutoff = timezone.now() - timedelta(minutes=5)
     expired_orders = Orders.objects.filter(
         user=request.user,
         status='pending',
