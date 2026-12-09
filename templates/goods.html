@@ -118,7 +118,7 @@
 
 <!-- ===== Goods Grid ===== -->
 <div class="row row-cols-2 row-cols-md-3 row-cols-lg-5 g-3">
-    {% for good in goods_list %}
+    {% for good in page_obj %}
     <div class="col" data-good-id="{{ good.id }}" data-active="{{ good.is_active|lower }}">
         {% if good.is_active %}
         <a href="{% url 'goods:category' good.id %}" class="text-decoration-none">
@@ -164,6 +164,41 @@
     </div>
     {% endfor %}
 </div>
+
+{% if page_obj.paginator.num_pages > 1 %}
+<nav class="mt-4" aria-label="分页">
+    <ul class="pagination justify-content-center flex-wrap">
+        {% if page_obj.has_previous %}
+        <li class="page-item">
+            <a class="page-link"
+               href="?page={{ page_obj.previous_page_number }}{% if keyword %}&q={{ keyword|urlencode }}{% endif %}{% if current_category %}&category={{ current_category }}{% endif %}">上一页</a>
+        </li>
+        {% else %}
+        <li class="page-item disabled"><span class="page-link">上一页</span></li>
+        {% endif %}
+
+        {% for num in page_obj.paginator.page_range %}
+            {% if num == page_obj.number %}
+            <li class="page-item active"><span class="page-link">{{ num }}</span></li>
+            {% elif num > page_obj.number|add:"-3" and num < page_obj.number|add:"3" %}
+            <li class="page-item">
+                <a class="page-link"
+                   href="?page={{ num }}{% if keyword %}&q={{ keyword|urlencode }}{% endif %}{% if current_category %}&category={{ current_category }}{% endif %}">{{ num }}</a>
+            </li>
+            {% endif %}
+        {% endfor %}
+
+        {% if page_obj.has_next %}
+        <li class="page-item">
+            <a class="page-link"
+               href="?page={{ page_obj.next_page_number }}{% if keyword %}&q={{ keyword|urlencode }}{% endif %}{% if current_category %}&category={{ current_category }}{% endif %}">下一页</a>
+        </li>
+        {% else %}
+        <li class="page-item disabled"><span class="page-link">下一页</span></li>
+        {% endif %}
+    </ul>
+</nav>
+{% endif %}
 
 {% endblock %}
 

@@ -10,6 +10,7 @@ from django.utils.http import http_date
 from PIL import Image
 from django.db import transaction
 from django.contrib import messages
+from django.core.paginator import Paginator
 from .models import Category,Goods
 
 def serve_image(request, good_id):
@@ -95,8 +96,13 @@ def goods(request):
     if keyword:
         goods_qs = goods_qs.filter(title__icontains=keyword)
 
+    # 分页：每页 15 条（桌面端 5 列 × 3 行）
+    # get_page 会自动处理非法页码、越界页码，不会抛 404
+    paginator = Paginator(goods_qs, 15)
+    page_obj = paginator.get_page(request.GET.get('page'))
+
     context = {
-        'goods_list': goods_qs,
+        'page_obj': page_obj,
         'categories': categories,
         'current_category': int(category_id) if category_id else None,
         'keyword': keyword,
