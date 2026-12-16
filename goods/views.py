@@ -89,7 +89,9 @@ def goods(request):
     category_id = request.GET.get('category')
     keyword = request.GET.get('q', '').strip()
 
-    goods_qs = Goods.objects.filter(is_active=True).order_by('-create_time')
+    # 分页排序需要唯一次序键：大量数据 create_time 相同时，
+    # 只按 create_time 排序会导致并列行顺序不稳定，翻页重复/漏行
+    goods_qs = Goods.objects.filter(is_active=True).order_by('-create_time', '-id')
     # 下面的两个分支都是服务于?后面的参数；
     if category_id:
         goods_qs = goods_qs.filter(category_id=category_id)

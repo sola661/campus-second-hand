@@ -5,6 +5,23 @@
 
 ---
 
+## 2026-12-16
+
+**做了什么**
+- 完成 P1-A 第 ② 步「造数据」：新增 `scripts/seed_goods.py`，复用 `media/goods` 的 68 张图片，`bulk_create` 分批插入，带 `--count` / `--clean` / `--no-image` / `--force`
+- 本地造 11,000 条压测商品（1,000 + 10,000），商品总数 11,029
+- `goods()` 排序改为 `order_by('-create_time', '-id')`，修复同时间戳下分页重复/漏行
+- 测出优化前基线：首页约 64ms，深分页（第 500 页）约 95ms
+
+**验证**
+- 第 1、2 页商品 id 无重复；734 页正常翻页；图片显示正常
+- EXPLAIN：`type=ALL`、`rows=11115`、`Using filesort` —— 全表扫描，作为加索引的依据
+
+**下一步**
+- 加复合索引 `(is_active, create_time)`，用 EXPLAIN 与耗时做前后对比
+
+---
+
 ## 2026-12-09
 
 **做了什么**
