@@ -15,6 +15,10 @@ class Goods(models.Model):
         db_table = 'goods'
         verbose_name = '商品'
         verbose_name_plural = '商品'
+        indexes = [
+            models.Index(fields=['is_active', 'create_time'],
+                         name='idx_goods_active_ct'),
+        ]
 
 class Category(models.Model):
     name = models.CharField(max_length=50,verbose_name='分类名称',unique=True)

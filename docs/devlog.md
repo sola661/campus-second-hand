@@ -5,6 +5,35 @@
 
 ---
 
+## 2026-12-25
+
+**做了什么**
+- 评估 `orders(goods_id, status)` 复合索引：下架时的 `UPDATE orders WHERE goods_id=? AND status='pending'` 可定位到 pending 订单，减少扫描和锁范围
+
+**决策**
+- **暂缓**：当前每件商品仅 0–2 条订单，效果无法量化
+- 触发条件：单个商品几十条以上订单 / `orders` 表达到万级 / EXPLAIN 的 rows 明显偏大
+- 后续先造订单数据再重新评估
+
+---
+
+## 2026-12-24
+
+**做了什么**
+- 新增 `goods` 表复合索引 `(is_active, create_time)`（`idx_goods_active_ct`），生成迁移 `0005_goods_idx_goods_active_ct` 并执行
+- 用 11,029 条数据做前后对比
+
+**验证**
+- EXPLAIN：`type` 从 `ALL` 变 `ref`，命中索引，`filesort` 消失（`Backward index scan`）
+- 纯 SQL：首页 0.49ms；第 500 页 21.9ms（`OFFSET` 仍慢）
+- 接口耗时：首页 64ms → 51ms；深分页 95ms → 70ms
+- 分页正确：第 1、2 页无重复 id
+
+**发现**
+- 索引把数据库层降到 0.5ms，页面剩余耗时主要在模板渲染和图片请求
+
+---
+
 ## 2026-12-16
 
 **做了什么**
